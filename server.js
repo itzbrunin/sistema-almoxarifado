@@ -2,45 +2,39 @@
 // 1. IMPORTAÇÕES
 // ============================================================
 
-// Recursos nativos do Node.js.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { extname, relative, resolve, sep } from "node:path";
 
-// Biblioteca para leitura e escrita de arquivos Excel.
 import ExcelJS from "exceljs";
 
-// Autenticação, sessões e permissões.
 import {
+  gerarHashSenha,
+  verificarSenha,
   criarSessao,
   obterSessao,
   encerrarSessao,
   lerCookie,
   montarCookieSessao,
-  verificarSenha,
   camposNaoPermitidos
-} from "./lib/autenticacao.js";
+} from "./lib/auth.js";
 
 // ============================================================
 // 2. CONFIGURAÇÕES DO SERVIDOR
 // ============================================================
 
-// Diretório principal do projeto.
 const diretorioProjeto = resolve(
   fileURLToPath(new URL(".", import.meta.url))
 );
 
-// Porta definida pelo ambiente de hospedagem.
 const porta = Number(process.env.PORT || 3000);
 
-// Configurações do Supabase.
 const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, "");
 const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
 const supabaseBucket = process.env.SUPABASE_BUCKET;
 const supabaseArquivo = process.env.SUPABASE_FILE;
 
-// Verifica quantas configurações do Supabase foram informadas.
 const configuracoesSupabase = [
   supabaseUrl,
   supabaseSecretKey,
@@ -50,7 +44,6 @@ const configuracoesSupabase = [
 
 const quantidadeConfiguracoes = configuracoesSupabase.filter(Boolean).length;
 
-// Se alguma variável foi informada, todas devem estar configuradas.
 if (
   quantidadeConfiguracoes > 0 &&
   quantidadeConfiguracoes !== configuracoesSupabase.length
@@ -60,25 +53,29 @@ if (
   );
 }
 
-// Define a origem dos dados.
 const utilizarSupabase = quantidadeConfiguracoes === 4;
 
-// Caminho local utilizado durante o desenvolvimento.
 const caminhoPlanilhaLocal = process.env.PLANILHA_PATH
   ? resolve(process.env.PLANILHA_PATH)
   : resolve(diretorioProjeto, "..", "CONTROLE DE FERRAMENTAS.xlsx");
 
-// Cache dos dados da planilha.
-const TEMPO_CACHE = 5 * 60 * 1000;
+// Fallback exclusivo para testes locais quando o Supabase não está configurado.
+const usuariosLocais = [
+  {
+    login: "admin",
+    perfil: "admin",
+    ativo: true,
+    senha_hash: gerarHashSenha(process.env.ADMIN_SENHA_INICIAL || "admin123")
+  }
+];
 
+const TEMPO_CACHE = 5 * 60 * 1000;
 let dadosCacheados = null;
 let cacheExpiraEm = 0;
 let leituraEmAndamento = null;
 
-// Ativa diagnósticos detalhados somente quando solicitado.
 const debugInventario = process.env.DEBUG_INVENTARIO === "true";
 
-// Tipos de conteúdo dos arquivos estáticos.
 const tiposDeConteudo = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -91,17 +88,13 @@ const tiposDeConteudo = {
   ".ico": "image/x-icon"
 };
 
-// Somente estes caminhos são entregues como arquivos estáticos.
-// server.js, lib/, scripts/, .env e demais arquivos do projeto ficam bloqueados.
 const ARQUIVOS_PUBLICOS = new Set(["/index.html"]);
 const PASTAS_PUBLICAS = ["/css/", "/js/", "/img/"];
 
-// Limite de tentativas de login por IP.
 const LIMITE_TENTATIVAS_LOGIN = 5;
 const JANELA_TENTATIVAS_MS = 15 * 60 * 1000;
 const tentativasLogin = new Map();
 
-// Mapeamento das colunas da aba CONTROLE.
 const COLUNAS_PLANILHA = {
   item: 1,
   patrimonio: 2,
@@ -114,7 +107,8 @@ const COLUNAS_PLANILHA = {
 };
 
 const PRIMEIRA_LINHA_DADOS = 4;
-const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const TIPO_XLSX =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 console.log("--------------------------------------");
 console.log("CONFIGURAÇÃO DO ALMOXARIFADO");
@@ -129,10 +123,9 @@ if (!utilizarSupabase) {
 console.log("--------------------------------------");
 
 // ============================================================
-// 3. RESPOSTAS JSON
+// 3. RESPOSTAS E LEITURA JSON
 // ============================================================
 
-// Envia respostas padronizadas em JSON.
 function responderJson(resposta, codigo, dados) {
   resposta.writeHead(codigo, {
     "Content-Type": "application/json; charset=utf-8",
@@ -142,18 +135,15 @@ function responderJson(resposta, codigo, dados) {
   resposta.end(JSON.stringify(dados));
 }
 
-// Lê o corpo JSON da requisição com limite de tamanho.
 async function lerJson(requisicao) {
   const partes = [];
   let tamanho = 0;
 
   for await (const trecho of requisicao) {
     tamanho += trecho.length;
-
     if (tamanho > 1_000_000) {
       throw Object.assign(new Error("Requisição muito grande."), { status: 413 });
     }
-
     partes.push(trecho);
   }
 
@@ -170,7 +160,6 @@ async function lerJson(requisicao) {
 // 4. CONVERSÃO DOS DADOS DA PLANILHA
 // ============================================================
 
-// Converte o conteúdo de uma célula em texto.
 function converterParaTexto(linha, coluna) {
   const valor = linha.getCell(coluna).text;
 
@@ -180,15 +169,13 @@ function converterParaTexto(linha, coluna) {
 }
 
 // ============================================================
-// 5. SUPABASE STORAGE (DOWNLOAD E UPLOAD)
+// 5. SUPABASE (STORAGE E USUÁRIOS)
 // ============================================================
 
-// Baixa a planilha de um bucket privado do Supabase.
 async function baixarPlanilhaSupabase() {
   console.log("Iniciando download da planilha no Supabase...");
 
   const bucketCodificado = encodeURIComponent(supabaseBucket);
-
   const arquivoCodificado = supabaseArquivo
     .split("/")
     .map(parte => encodeURIComponent(parte))
@@ -208,7 +195,6 @@ async function baixarPlanilhaSupabase() {
 
   if (!resposta.ok) {
     const detalheErro = (await resposta.text()).slice(0, 500);
-
     console.error("Falha no download do Supabase:", resposta.status, detalheErro);
 
     throw new Error(
@@ -228,7 +214,6 @@ async function baixarPlanilhaSupabase() {
   return arquivo;
 }
 
-// Envia (ou substitui) um arquivo no bucket do Supabase.
 async function enviarArquivoSupabase(caminho, conteudo) {
   const caminhoCodificado = caminho
     .split("/")
@@ -251,12 +236,17 @@ async function enviarArquivoSupabase(caminho, conteudo) {
   );
 
   if (!resposta.ok) {
-    throw new Error(`Falha ao enviar ${caminho} ao Supabase. HTTP ${resposta.status}.`);
+    throw new Error(
+      `Falha ao enviar ${caminho} ao Supabase. HTTP ${resposta.status}.`
+    );
   }
 }
 
-// Busca o usuário na tabela usuarios do Supabase.
 async function buscarUsuario(login) {
+  if (!utilizarSupabase) {
+    return usuariosLocais.find(u => u.login === login) ?? null;
+  }
+
   const endereco =
     `${supabaseUrl}/rest/v1/usuarios` +
     `?login=eq.${encodeURIComponent(login)}` +
@@ -275,15 +265,77 @@ async function buscarUsuario(login) {
   }
 
   const [usuario] = await resposta.json();
-
   return usuario ?? null;
+}
+
+async function listarUsuariosSupabase() {
+  if (!utilizarSupabase) {
+    return usuariosLocais.map(({ login, perfil, ativo }) => ({
+      login,
+      perfil,
+      ativo
+    }));
+  }
+
+  const endereco =
+    `${supabaseUrl}/rest/v1/usuarios?select=id,login,perfil,ativo&order=login.asc`;
+
+  const resposta = await fetch(endereco, {
+    headers: {
+      "apikey": supabaseSecretKey,
+      "Authorization": `Bearer ${supabaseSecretKey}`
+    },
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!resposta.ok) {
+    throw new Error(`Falha ao listar usuários. HTTP ${resposta.status}.`);
+  }
+
+  return resposta.json();
+}
+
+async function criarUsuarioSupabase({ login, senha, perfil }) {
+  const senhaHash = gerarHashSenha(senha);
+
+  if (!utilizarSupabase) {
+    if (usuariosLocais.some(u => u.login === login)) {
+      throw Object.assign(new Error("Este login já está em uso."), { status: 409 });
+    }
+    usuariosLocais.push({ login, perfil, ativo: true, senha_hash: senhaHash });
+    return;
+  }
+
+  const resposta = await fetch(`${supabaseUrl}/rest/v1/usuarios`, {
+    method: "POST",
+    headers: {
+      "apikey": supabaseSecretKey,
+      "Authorization": `Bearer ${supabaseSecretKey}`,
+      "Content-Type": "application/json",
+      "Prefer": "return=minimal"
+    },
+    body: JSON.stringify({
+      login,
+      senha_hash: senhaHash,
+      perfil,
+      ativo: true
+    }),
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (resposta.status === 409) {
+    throw Object.assign(new Error("Este login já está em uso."), { status: 409 });
+  }
+
+  if (!resposta.ok) {
+    throw new Error(`Falha ao criar usuário. HTTP ${resposta.status}.`);
+  }
 }
 
 // ============================================================
 // 6. CARREGAMENTO DO EXCEL
 // ============================================================
 
-// Carrega a planilha na memória.
 async function carregarWorkbook() {
   const workbook = new ExcelJS.Workbook();
 
@@ -302,16 +354,18 @@ async function carregarWorkbook() {
 // 7. DIAGNÓSTICO OPCIONAL DO INVENTÁRIO
 // ============================================================
 
-// Executa análises detalhadas somente quando DEBUG_INVENTARIO=true.
 function diagnosticarInventario(worksheet) {
   console.log("\n========== DIAGNÓSTICO DO INVENTÁRIO ==========");
 
   const ocorrencias = new Map();
   let registrosIdentificados = 0;
 
-  for (let numeroLinha = PRIMEIRA_LINHA_DADOS; numeroLinha <= worksheet.rowCount; numeroLinha++) {
+  for (
+    let numeroLinha = PRIMEIRA_LINHA_DADOS;
+    numeroLinha <= worksheet.rowCount;
+    numeroLinha++
+  ) {
     const linha = worksheet.getRow(numeroLinha);
-
     const item = converterParaTexto(linha, 1);
     const patrimonio = converterParaTexto(linha, 2);
     const descricao = converterParaTexto(linha, 3);
@@ -334,7 +388,6 @@ function diagnosticarInventario(worksheet) {
   }
 
   const itensAusentes = [];
-
   for (let numero = 1; numero <= 898; numero++) {
     if (!ocorrencias.has(numero)) {
       itensAusentes.push(numero);
@@ -342,7 +395,6 @@ function diagnosticarInventario(worksheet) {
   }
 
   const duplicados = [];
-
   for (const [numero, registros] of ocorrencias) {
     if (registros.length > 1) {
       duplicados.push({ numero, registros });
@@ -360,7 +412,6 @@ function diagnosticarInventario(worksheet) {
 // 8. LEITURA E ORGANIZAÇÃO DAS FERRAMENTAS
 // ============================================================
 
-// Interpreta a planilha e organiza os registros da API.
 async function lerFerramentasDaPlanilha() {
   console.log("Iniciando leitura da planilha com ExcelJS...");
 
@@ -431,7 +482,6 @@ async function lerFerramentasDaPlanilha() {
 // 9. CACHE DA PLANILHA
 // ============================================================
 
-// Evita baixar e interpretar a planilha em todas as requisições.
 async function obterDadosFerramentas() {
   if (dadosCacheados && Date.now() < cacheExpiraEm) {
     console.log("Utilizando dados do cache.");
@@ -444,10 +494,8 @@ async function obterDadosFerramentas() {
 
   leituraEmAndamento = (async () => {
     const dados = await lerFerramentasDaPlanilha();
-
     dadosCacheados = dados;
     cacheExpiraEm = Date.now() + TEMPO_CACHE;
-
     return dados;
   })();
 
@@ -466,34 +514,55 @@ async function obterDadosFerramentas() {
 // 10. GRAVAÇÃO NA PLANILHA
 // ============================================================
 
-// Uma gravação por vez, para não sobrescrever alterações simultâneas.
 let filaGravacao = Promise.resolve();
 
 function enfileirarGravacao(tarefa) {
   const execucao = filaGravacao.then(tarefa);
   filaGravacao = execucao.catch(() => {});
-
   return execucao;
 }
 
-// Localiza a linha de um item pelo número do patrimônio interno (coluna Item).
 function localizarLinha(worksheet, item) {
   for (let numero = PRIMEIRA_LINHA_DADOS; numero <= worksheet.rowCount; numero++) {
     const linha = worksheet.getRow(numero);
-
     if (converterParaTexto(linha, COLUNAS_PLANILHA.item) === item) {
       return numero;
     }
   }
-
   return null;
 }
+function patrimonioJaCadastrado(worksheet, patrimonio, itemIgnorado = null) {
+  const valorLimpo = String(patrimonio ?? "").trim();
+  if (!valorLimpo || valorLimpo === "-") return false;
 
-// Retorna a primeira linha após o último registro preenchido.
+  const numeroNovo = Number(valorLimpo);
+
+  for (let numero = PRIMEIRA_LINHA_DADOS; numero <= worksheet.rowCount; numero++) {
+    const linha = worksheet.getRow(numero);
+    const itemAtual = converterParaTexto(linha, COLUNAS_PLANILHA.item);
+    if (itemIgnorado !== null && itemAtual === itemIgnorado) {
+      continue;
+    }
+
+    const patrimonioAtual = converterParaTexto(linha, COLUNAS_PLANILHA.patrimonio);
+    if (!patrimonioAtual || patrimonioAtual === "-") continue;
+
+    if (
+      Number.isInteger(numeroNovo) &&
+      Number.isInteger(Number(patrimonioAtual))
+    ) {
+      if (Number(patrimonioAtual) === numeroNovo) return true;
+    } else if (patrimonioAtual.toLowerCase() === valorLimpo.toLowerCase()) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function proximaLinhaLivre(worksheet) {
   for (let numero = worksheet.rowCount; numero >= PRIMEIRA_LINHA_DADOS; numero--) {
     const linha = worksheet.getRow(numero);
-
     const preenchida =
       converterParaTexto(linha, COLUNAS_PLANILHA.item) ||
       converterParaTexto(linha, COLUNAS_PLANILHA.patrimonio) ||
@@ -503,23 +572,18 @@ function proximaLinhaLivre(worksheet) {
       return numero + 1;
     }
   }
-
   return PRIMEIRA_LINHA_DADOS;
 }
 
-// Registra a operação aba HISTORICO, criando-a se não existir.
 function registrarHistorico(workbook, registro) {
   let historico = workbook.getWorksheet("HISTORICO");
-
   if (!historico) {
     historico = workbook.addWorksheet("HISTORICO");
     historico.addRow(["Data", "Usuário", "Operação", "Item", "Alterações"]);
   }
-
   historico.addRow(registro);
 }
 
-// Aplica criar, editar ou excluir na aba CONTROLE e envia o arquivo de volta.
 async function gravarNaPlanilha({ operacao, item, dados, login }) {
   if (!utilizarSupabase) {
     throw Object.assign(
@@ -531,7 +595,6 @@ async function gravarNaPlanilha({ operacao, item, dados, login }) {
   return enfileirarGravacao(async () => {
     const original = await baixarPlanilhaSupabase();
 
-    // Cópia de segurança antes de qualquer alteração.
     const carimbo = new Date().toISOString().replace(/[:.]/g, "-");
     await enviarArquivoSupabase(`backups/controle-ferramentas-${carimbo}.xlsx`, original);
 
@@ -539,7 +602,6 @@ async function gravarNaPlanilha({ operacao, item, dados, login }) {
     await workbook.xlsx.load(original);
 
     const worksheet = workbook.getWorksheet("CONTROLE");
-
     if (!worksheet) {
       throw new Error("A aba CONTROLE não foi encontrada na planilha.");
     }
@@ -550,28 +612,22 @@ async function gravarNaPlanilha({ operacao, item, dados, login }) {
       if (localizarLinha(worksheet, item) !== null) {
         throw Object.assign(new Error("Já existe uma ferramenta com este item."), { status: 409 });
       }
-
+      if (patrimonioJaCadastrado(worksheet, dados.patrimonio)) {
+        throw Object.assign(new Error("Já existe uma ferramenta com este patrimônio."), { status: 409 });
+      }
       numeroLinha = proximaLinhaLivre(worksheet);
       worksheet.getRow(numeroLinha).getCell(COLUNAS_PLANILHA.item).value = item;
-    } else {
-      numeroLinha = localizarLinha(worksheet, item);
-
-      if (numeroLinha === null) {
-        throw Object.assign(new Error("Ferramenta não encontrada."), { status: 404 });
-      }
     }
 
     const linha = worksheet.getRow(numeroLinha);
 
     if (operacao === "excluir") {
-      // Limpa a linha em vez de removê-la, para não deslocar fórmulas.
       for (const coluna of Object.values(COLUNAS_PLANILHA)) {
         linha.getCell(coluna).value = null;
       }
     } else {
       for (const [campo, valor] of Object.entries(dados)) {
         const coluna = COLUNAS_PLANILHA[campo];
-
         if (coluna) {
           linha.getCell(coluna).value = String(valor ?? "").trim().slice(0, 200);
         }
@@ -589,7 +645,6 @@ async function gravarNaPlanilha({ operacao, item, dados, login }) {
     const conteudo = Buffer.from(await workbook.xlsx.writeBuffer());
     await enviarArquivoSupabase(supabaseArquivo, conteudo);
 
-    // A próxima leitura deve refletir a alteração.
     dadosCacheados = null;
     cacheExpiraEm = 0;
   });
@@ -599,15 +654,12 @@ async function gravarNaPlanilha({ operacao, item, dados, login }) {
 // 11. LOGIN E SESSÃO
 // ============================================================
 
-// Retorna o usuário da sessão ou null.
 function obterUsuarioDaRequisicao(requisicao) {
   return obterSessao(lerCookie(requisicao, "sid"));
 }
 
-// Identifica o IP de origem, considerando o proxy do Render.
 function obterIp(requisicao) {
   const encaminhado = String(requisicao.headers["x-forwarded-for"] ?? "");
-
   return (
     encaminhado.split(",")[0].trim() ||
     requisicao.socket.remoteAddress ||
@@ -617,7 +669,6 @@ function obterIp(requisicao) {
 
 function loginBloqueado(ip) {
   const registro = tentativasLogin.get(ip);
-
   if (!registro) return false;
 
   if (Date.now() > registro.expiraEm) {
@@ -646,7 +697,6 @@ function registrarFalhaLogin(ip) {
 // 12. ENTREGA DOS ARQUIVOS ESTÁTICOS
 // ============================================================
 
-// Entrega somente os caminhos públicos do projeto.
 async function enviarArquivo(caminhoRequisitado, resposta) {
   const caminhoArquivo = caminhoRequisitado === "/"
     ? "/index.html"
@@ -654,15 +704,14 @@ async function enviarArquivo(caminhoRequisitado, resposta) {
 
   const caminhoCompleto = resolve(diretorioProjeto, `.${caminhoArquivo}`);
 
-  // Impede acesso a arquivos fora do projeto (path traversal).
   if (!caminhoCompleto.startsWith(diretorioProjeto + sep)) {
     resposta.writeHead(403);
     resposta.end("Acesso negado.");
     return;
   }
 
-  // Compara o caminho normalizado com a lista de arquivos públicos.
-  const caminhoRelativo = "/" + relative(diretorioProjeto, caminhoCompleto).split(sep).join("/");
+  const caminhoRelativo =
+    "/" + relative(diretorioProjeto, caminhoCompleto).split(sep).join("/");
 
   const publico =
     ARQUIVOS_PUBLICOS.has(caminhoRelativo) ||
@@ -691,7 +740,6 @@ async function enviarArquivo(caminhoRequisitado, resposta) {
     }
 
     console.error("Erro ao enviar arquivo:", erro);
-
     resposta.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
     resposta.end("Erro interno ao carregar o arquivo.");
   }
@@ -711,7 +759,6 @@ const servidor = createServer(async (requisicao, resposta) => {
     // --------------------------------------------------------
     // SAÚDE DO SERVIDOR
     // --------------------------------------------------------
-
     if (requisicao.method === "GET" && url.pathname === "/health") {
       return responderJson(resposta, 200, {
         status: "ok",
@@ -722,7 +769,6 @@ const servidor = createServer(async (requisicao, resposta) => {
     // --------------------------------------------------------
     // AUTENTICAÇÃO
     // --------------------------------------------------------
-
     if (url.pathname === "/api/login" && requisicao.method === "POST") {
       const ip = obterIp(requisicao);
 
@@ -745,7 +791,6 @@ const servidor = createServer(async (requisicao, resposta) => {
       }
 
       tentativasLogin.delete(ip);
-
       const token = criarSessao({ login: usuario.login, perfil: usuario.perfil });
       resposta.setHeader("Set-Cookie", montarCookieSessao(token));
 
@@ -757,34 +802,72 @@ const servidor = createServer(async (requisicao, resposta) => {
 
     if (url.pathname === "/api/logout" && requisicao.method === "POST") {
       encerrarSessao(lerCookie(requisicao, "sid"));
-
+      const seguro = process.env.NODE_ENV === "production" ? "; Secure" : "";
       resposta.setHeader(
         "Set-Cookie",
-        "sid=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"
+        `sid=; HttpOnly${seguro}; SameSite=Strict; Path=/; Max-Age=0`
       );
-
       return responderJson(resposta, 200, { ok: true });
     }
 
     if (url.pathname === "/api/sessao" && requisicao.method === "GET") {
+      const usuario = obterUsuarioDaRequisicao(requisicao);
+      if (!usuario) {
+        return responderJson(resposta, 401, { erro: "Não autenticado." });
+      }
+      return responderJson(resposta, 200, usuario);
+    }
+
+    // --------------------------------------------------------
+    // ADMINISTRAÇÃO DE USUÁRIOS (somente admin)
+    // --------------------------------------------------------
+    if (url.pathname === "/api/admin/usuarios") {
       const usuario = obterUsuarioDaRequisicao(requisicao);
 
       if (!usuario) {
         return responderJson(resposta, 401, { erro: "Não autenticado." });
       }
 
-      return responderJson(resposta, 200, usuario);
+      if (usuario.perfil !== "admin") {
+        return responderJson(resposta, 403, { erro: "Acesso restrito ao administrador." });
+      }
+
+      if (requisicao.method === "GET") {
+        const lista = await listarUsuariosSupabase();
+        return responderJson(resposta, 200, { usuarios: lista });
+      }
+
+      if (requisicao.method === "POST") {
+        const { login, senha, perfil } = await lerJson(requisicao);
+        const loginLimpo = String(login ?? "").trim().toLowerCase();
+        const senhaTexto = String(senha ?? "");
+        const perfilLimpo = perfil === "admin" ? "admin" : "editor";
+
+        if (loginLimpo.length < 3 || senhaTexto.length < 6) {
+          return responderJson(resposta, 400, {
+            erro: "Informe login (mín. 3 caracteres) e senha (mín. 6 caracteres)."
+          });
+        }
+
+        await criarUsuarioSupabase({
+          login: loginLimpo,
+          senha: senhaTexto,
+          perfil: perfilLimpo
+        });
+
+        return responderJson(resposta, 201, { ok: true });
+      }
+
+      return responderJson(resposta, 405, { erro: "Método não permitido." });
     }
 
     // --------------------------------------------------------
     // API DE FERRAMENTAS (todas exigem sessão)
     // --------------------------------------------------------
-
     const rotaFerramenta = url.pathname.match(/^\/api\/ferramentas(?:\/([^/]+))?$/);
 
     if (rotaFerramenta) {
       const usuario = obterUsuarioDaRequisicao(requisicao);
-
       if (!usuario) {
         return responderJson(resposta, 401, { erro: "Não autenticado." });
       }
@@ -792,21 +875,18 @@ const servidor = createServer(async (requisicao, resposta) => {
       const itemUrl = rotaFerramenta[1] ? decodeURIComponent(rotaFerramenta[1]) : null;
       const metodo = requisicao.method;
 
-      // Listagem: admin e editor.
       if (!itemUrl && metodo === "GET") {
         try {
           const resultado = await obterDadosFerramentas();
           return responderJson(resposta, 200, resultado);
         } catch (erro) {
           console.error("Erro ao ler planilha:", erro);
-
           return responderJson(resposta, 500, {
             erro: "Não foi possível carregar os dados do inventário."
           });
         }
       }
 
-      // Criação: somente admin.
       if (!itemUrl && metodo === "POST") {
         if (usuario.perfil !== "admin") {
           return responderJson(resposta, 403, { erro: "Acesso restrito ao administrador." });
@@ -820,7 +900,6 @@ const servidor = createServer(async (requisicao, resposta) => {
         }
 
         const proibidos = camposNaoPermitidos("admin", dados);
-
         if (proibidos.length) {
           return responderJson(resposta, 403, {
             erro: `Campos não permitidos: ${proibidos.join(", ")}.`
@@ -837,16 +916,13 @@ const servidor = createServer(async (requisicao, resposta) => {
         return responderJson(resposta, 201, { ok: true });
       }
 
-      // Edição: admin (todos os campos) e editor (situacao, local, responsavel).
       if (itemUrl && metodo === "PATCH") {
         const alteracoes = await lerJson(requisicao);
-
         if (Object.keys(alteracoes).length === 0) {
           return responderJson(resposta, 400, { erro: "Nenhum campo informado." });
         }
 
         const proibidos = camposNaoPermitidos(usuario.perfil, alteracoes);
-
         if (proibidos.length) {
           return responderJson(resposta, 403, {
             erro: `Seu perfil não pode alterar: ${proibidos.join(", ")}.`
@@ -863,7 +939,6 @@ const servidor = createServer(async (requisicao, resposta) => {
         return responderJson(resposta, 200, { ok: true });
       }
 
-      // Exclusão: somente admin.
       if (itemUrl && metodo === "DELETE") {
         if (usuario.perfil !== "admin") {
           return responderJson(resposta, 403, { erro: "Acesso restrito ao administrador." });
@@ -885,7 +960,6 @@ const servidor = createServer(async (requisicao, resposta) => {
     // --------------------------------------------------------
     // ARQUIVOS ESTÁTICOS
     // --------------------------------------------------------
-
     if (requisicao.method !== "GET") {
       resposta.writeHead(405, {
         "Content-Type": "text/plain; charset=utf-8",
@@ -897,7 +971,6 @@ const servidor = createServer(async (requisicao, resposta) => {
 
     const caminhoRequisitado = decodeURIComponent(url.pathname);
     await enviarArquivo(caminhoRequisitado, resposta);
-
   } catch (erro) {
     console.error("Erro no servidor:", erro);
 

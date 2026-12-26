@@ -1,155 +1,239 @@
 "use strict";
 
-// Tela de login e controle de sessão.
-// Deve ser carregado antes de js/app.js.
+(() => {
+  const telaLogin = document.querySelector("#tela-login");
+  const conteudoSistema = document.querySelector("#conteudo-sistema");
+  const formLogin = document.querySelector("#form-login");
+  const loginErro = document.querySelector("#login-erro");
+  const btnEntrar = document.querySelector("#btn-entrar");
 
-async function consultarSessao() {
-  try {
-    const resposta = await fetch("/api/sessao", { cache: "no-store" });
+  const nomeUsuarioLogado = document.querySelector("#nome-usuario-logado");
+  const badgePerfilUsuario = document.querySelector("#badge-perfil-usuario");
+  const btnAbrirAdmin = document.querySelector("#btn-abrir-admin");
+  const btnSair = document.querySelector("#btn-sair");
 
-    if (!resposta.ok) return null;
+  const modalAdmin = document.querySelector("#modal-admin");
+  const btnFecharAdmin = document.querySelector("#btn-fechar-admin");
+  const formNovoUsuario = document.querySelector("#form-novo-usuario");
+  const adminFeedback = document.querySelector("#admin-feedback");
 
-    return await resposta.json();
-  } catch {
-    return null;
+  const listaUsuarios = document.querySelector("#lista-usuarios");
+  const buscaUsuarios = document.querySelector("#busca-usuarios");
+  const usuariosInfoPagina = document.querySelector("#usuarios-info-pagina");
+  const btnUsuariosAnterior = document.querySelector("#usuarios-anterior");
+  const btnUsuariosProxima = document.querySelector("#usuarios-proxima");
+
+  const USUARIOS_POR_PAGINA = 5;
+  let todosUsuarios = [];
+  let paginaUsuarios = 1;
+
+  function escaparTexto(valor) {
+    return String(valor ?? "").replace(/[&<>"']/g, caractere => {
+      const mapa = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      };
+      return mapa[caractere];
+    });
   }
-}
 
-function criarElemento(tag, atributos = {}, texto = "") {
-  const elemento = document.createElement(tag);
+  function exibirSistemaParaUsuario(usuario) {
+    telaLogin.hidden = true;
+    conteudoSistema.hidden = false;
 
-  Object.entries(atributos).forEach(([chave, valor]) => {
-    elemento.setAttribute(chave, valor);
-  });
+    nomeUsuarioLogado.textContent = usuario.login;
+    badgePerfilUsuario.textContent = usuario.perfil;
+    btnAbrirAdmin.hidden = usuario.perfil !== "admin";
 
-  if (texto) elemento.textContent = texto;
+    window.usuarioAtual = usuario;
 
-  return elemento;
-}
+    if (typeof window.atualizarPermissoesInterface === "function") {
+      window.atualizarPermissoesInterface(usuario);
+    }
 
-function mostrarTelaLogin() {
-  const sobreposicao = criarElemento("div", { id: "tela-login" });
-  sobreposicao.style.cssText =
-    "position:fixed;inset:0;background:rgba(15,23,42,.6);display:flex;" +
-    "align-items:center;justify-content:center;z-index:9999;";
+    if (typeof window.carregarFerramentas === "function") {
+      window.carregarFerramentas();
+    }
+  }
 
-  const formulario = criarElemento("form", { id: "form-login" });
-  formulario.style.cssText =
-    "background:#fff;padding:2rem;border-radius:12px;width:min(360px,90vw);" +
-    "display:flex;flex-direction:column;gap:.9rem;box-shadow:0 10px 30px rgba(0,0,0,.25);";
+  function exibirTelaLogin() {
+    window.usuarioAtual = null;
+    conteudoSistema.hidden = true;
+    telaLogin.hidden = false;
+    loginErro.hidden = true;
+    formLogin.reset();
+  }
 
-  const titulo = criarElemento("h2", {}, "Entrar no sistema");
-  titulo.style.margin = "0";
+  async function verificarSessao() {
+    try {
+      const resposta = await fetch("/api/sessao", { cache: "no-store" });
+      if (!resposta.ok) {
+        exibirTelaLogin();
+        return;
+      }
 
-  const rotuloLogin = criarElemento("label", {}, "Login");
-  const campoLogin = criarElemento("input", {
-    type: "text",
-    name: "login",
-    autocomplete: "username",
-    required: "required"
-  });
+      const usuario = await resposta.json();
+      exibirSistemaParaUsuario(usuario);
+    } catch {
+      exibirTelaLogin();
+    }
+  }
 
-  const rotuloSenha = criarElemento("label", {}, "Senha");
-  const campoSenha = criarElemento("input", {
-    type: "password",
-    name: "senha",
-    autocomplete: "current-password",
-    required: "required"
-  });
-
-  [rotuloLogin, rotuloSenha].forEach(rotulo => {
-    rotulo.style.cssText = "display:flex;flex-direction:column;gap:.35rem;font-size:.9rem;";
-  });
-
-  [campoLogin, campoSenha].forEach(campo => {
-    campo.style.cssText =
-      "padding:.6rem;font-size:1rem;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box;";
-  });
-
-  rotuloLogin.append(campoLogin);
-  rotuloSenha.append(campoSenha);
-
-  const mensagem = criarElemento("p", { role: "alert" });
-  mensagem.style.cssText = "margin:0;color:#b91c1c;min-height:1.2em;font-size:.9rem;";
-
-  const botao = criarElemento("button", { type: "submit" }, "Entrar");
-  botao.style.cssText =
-    "padding:.7rem;font-size:1rem;border:0;border-radius:8px;background:#176b45;color:#fff;cursor:pointer;";
-
-  formulario.addEventListener("submit", async evento => {
+  formLogin.addEventListener("submit", async evento => {
     evento.preventDefault();
+    loginErro.hidden = true;
+    btnEntrar.disabled = true;
+    btnEntrar.textContent = "Entrando...";
 
-    mensagem.textContent = "";
-    botao.disabled = true;
-    botao.textContent = "Entrando...";
+    const login = document.querySelector("#login-usuario").value.trim();
+    const senha = document.querySelector("#login-senha").value;
 
     try {
       const resposta = await fetch("/api/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          login: campoLogin.value,
-          senha: campoSenha.value
-        })
+        body: JSON.stringify({ login, senha })
       });
 
-      const dados = await resposta.json().catch(() => ({}));
+      const dados = await resposta.json();
 
       if (!resposta.ok) {
-        mensagem.textContent = dados.erro || "Não foi possível entrar.";
+        loginErro.textContent = dados.erro || "Não foi possível entrar.";
+        loginErro.hidden = false;
         return;
       }
 
-      window.location.reload();
-
+      exibirSistemaParaUsuario(dados);
     } catch {
-      mensagem.textContent = "Falha de conexão com o servidor.";
-
+      loginErro.textContent = "Erro de conexão com o servidor.";
+      loginErro.hidden = false;
     } finally {
-      botao.disabled = false;
-      botao.textContent = "Entrar";
+      btnEntrar.disabled = false;
+      btnEntrar.textContent = "Entrar";
     }
   });
 
-  formulario.append(titulo, rotuloLogin, rotuloSenha, mensagem, botao);
-  sobreposicao.append(formulario);
-  document.body.append(sobreposicao);
-
-  campoLogin.focus();
-}
-
-function adicionarBarraSessao(usuario) {
-  const barra = criarElemento("div", { id: "barra-sessao" });
-  barra.style.cssText =
-    "position:fixed;top:12px;right:12px;display:flex;gap:.6rem;align-items:center;" +
-    "z-index:9998;font-size:.9rem;";
-
-  const informacao = criarElemento("span", {}, `${usuario.login} (${usuario.perfil})`);
-
-  const botaoSair = criarElemento("button", { type: "button" }, "Sair");
-  botaoSair.style.cssText =
-    "padding:.4rem .8rem;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;";
-
-  botaoSair.addEventListener("click", async () => {
+  btnSair.addEventListener("click", async () => {
     await fetch("/api/logout", { method: "POST" });
-    window.location.reload();
+    exibirTelaLogin();
   });
 
-  barra.append(informacao, botaoSair);
-  document.body.append(barra);
-}
+  function renderizarUsuarios() {
+    const termo = (buscaUsuarios?.value || "").trim().toLowerCase();
+    const filtrados = termo
+      ? todosUsuarios.filter(u => u.login.toLowerCase().includes(termo))
+      : todosUsuarios;
 
-async function iniciarAutenticacao() {
-  const usuario = await consultarSessao();
+    const totalPaginas = Math.max(Math.ceil(filtrados.length / USUARIOS_POR_PAGINA), 1);
+    if (paginaUsuarios > totalPaginas) {
+      paginaUsuarios = totalPaginas;
+    }
 
-  if (!usuario) {
-    mostrarTelaLogin();
-    return;
+    const inicio = (paginaUsuarios - 1) * USUARIOS_POR_PAGINA;
+    const fatia = filtrados.slice(inicio, inicio + USUARIOS_POR_PAGINA);
+
+    if (fatia.length === 0) {
+      listaUsuarios.innerHTML = "<li>Nenhum usuário encontrado.</li>";
+    } else {
+      listaUsuarios.innerHTML = fatia
+        .map(
+          u => `
+          <li>
+            <span>${escaparTexto(u.login)}</span>
+            <strong>${escaparTexto(u.perfil)}</strong>
+          </li>
+        `
+        )
+        .join("");
+    }
+
+    usuariosInfoPagina.textContent = `Página ${paginaUsuarios} de ${totalPaginas} (${filtrados.length})`;
+    btnUsuariosAnterior.disabled = paginaUsuarios <= 1;
+    btnUsuariosProxima.disabled = paginaUsuarios >= totalPaginas;
   }
 
-  // Disponibiliza o perfil para o app.js controlar os botões por permissão.
-  window.usuarioAtual = usuario;
-  adicionarBarraSessao(usuario);
-}
+  async function carregarListaUsuarios() {
+    listaUsuarios.innerHTML = "<li>Carregando...</li>";
 
-iniciarAutenticacao();
+    try {
+      const resposta = await fetch("/api/admin/usuarios", { cache: "no-store" });
+      if (!resposta.ok) throw new Error();
+
+      const { usuarios } = await resposta.json();
+      todosUsuarios = Array.isArray(usuarios) ? usuarios : [];
+      paginaUsuarios = 1;
+      renderizarUsuarios();
+    } catch {
+      listaUsuarios.innerHTML = "<li>Erro ao carregar usuários.</li>";
+    }
+  }
+
+  buscaUsuarios?.addEventListener("input", () => {
+    paginaUsuarios = 1;
+    renderizarUsuarios();
+  });
+
+  btnUsuariosAnterior?.addEventListener("click", () => {
+    if (paginaUsuarios > 1) {
+      paginaUsuarios--;
+      renderizarUsuarios();
+    }
+  });
+
+  btnUsuariosProxima?.addEventListener("click", () => {
+    paginaUsuarios++;
+    renderizarUsuarios();
+  });
+
+  btnAbrirAdmin.addEventListener("click", () => {
+    adminFeedback.hidden = true;
+    if (buscaUsuarios) buscaUsuarios.value = "";
+    modalAdmin.showModal();
+    carregarListaUsuarios();
+  });
+
+  btnFecharAdmin.addEventListener("click", () => {
+    modalAdmin.close();
+  });
+
+  formNovoUsuario.addEventListener("submit", async evento => {
+    evento.preventDefault();
+    adminFeedback.hidden = true;
+
+    const login = document.querySelector("#novo-login").value.trim();
+    const senha = document.querySelector("#nova-senha").value;
+    const perfil = document.querySelector("#novo-perfil").value;
+
+    try {
+      const resposta = await fetch("/api/admin/usuarios", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login, senha, perfil })
+      });
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        adminFeedback.textContent = dados.erro || "Erro ao criar usuário.";
+        adminFeedback.style.color = "#b91c1c";
+        adminFeedback.hidden = false;
+        return;
+      }
+
+      adminFeedback.textContent = "Usuário criado com sucesso.";
+      adminFeedback.style.color = "#176b45";
+      adminFeedback.hidden = false;
+      formNovoUsuario.reset();
+      carregarListaUsuarios();
+    } catch {
+      adminFeedback.textContent = "Erro de conexão ao criar usuário.";
+      adminFeedback.style.color = "#b91c1c";
+      adminFeedback.hidden = false;
+    }
+  });
+
+  verificarSessao();
+})();

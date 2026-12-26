@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -17,367 +16,566 @@
 
   <!-- Biblioteca utilizada para exportação Excel -->
   <script
-  src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"
-  integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"
-  crossorigin="anonymous">
-  </script>
+    src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"
+    integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"
+    crossorigin="anonymous"
+    defer
+  ></script>
 
-  <script src="js/login.js"></script>
-  
+  <!-- JavaScript principal e autenticação -->
+  <script src="js/app.js" defer></script>
+  <script src="js/login.js" defer></script>
 </head>
 
 <body>
 
-  <!-- JavaScript principal do sistema -->
-  <script src="js/app.js" defer></script>
   <!-- ======================================================
-       CABEÇALHO INSTITUCIONAL
+       TELA DE LOGIN
        ====================================================== -->
 
-  <header class="topo">
-    <div class="topo__conteudo">
-
-      <div class="topo__marca">
+    <section id="tela-login" class="login-container" hidden>
+    <div class="login-wrapper">
+      <aside class="login-painel-marca">
         <img
           src="img/logo-tesla.png"
           alt="Tesla Eletricidade e Mecânica Industrial"
-          class="topo__logo"
+          class="login-logo"
         />
+        <div class="login-painel-texto">
+          <span class="login-tag">ALMOXARIFADO</span>
+          <h1 class="login-titulo">Controle de Ferramentas</h1>
+          <p class="login-descricao">
+            Gestão de inventário, movimentações, responsáveis e histórico de alterações.
+          </p>
+        </div>
+      </aside>
 
-        <h1>Controle de Ferramentas</h1>
-        <p class="topo__identificacao">Sistema de Almoxarifado</p>
+      <div class="login-painel-form">
+        <div class="login-cabecalho-form">
+          <h2>Acessar sistema</h2>
+          <p>Entre com suas credenciais para continuar</p>
+        </div>
+
+        <form id="form-login" class="login-form">
+          <div class="campo-grupo">
+            <label for="login-usuario">Usuário</label>
+            <input
+              type="text"
+              id="login-usuario"
+              name="login"
+              placeholder="Digite seu usuário"
+              autocomplete="username"
+              required
+            />
+          </div>
+
+          <div class="campo-grupo">
+            <label for="login-senha">Senha</label>
+            <input
+              type="password"
+              id="login-senha"
+              name="senha"
+              placeholder="Digite sua senha"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <p id="login-erro" class="mensagem-erro" role="alert" hidden></p>
+
+          <button type="submit" id="btn-entrar" class="botao--login">
+            Entrar no sistema
+          </button>
+        </form>
       </div>
-
-      <p class="topo__modo">Controle de Inventário</p>
-
     </div>
-  </header>
+  </section>
 
 
   <!-- ======================================================
-       CONTEÚDO PRINCIPAL
+       CONTEÚDO DO SISTEMA (visível apenas após autenticação)
        ====================================================== -->
 
-  <main>
+  <div id="conteudo-sistema" hidden>
 
-    <!-- APRESENTAÇÃO -->
+    <!-- CABEÇALHO INSTITUCIONAL -->
+    <header class="topo">
+      <div class="topo__conteudo">
 
-    <section
-      class="apresentacao"
-      aria-labelledby="titulo-apresentacao"
-    >
-
-      <div>
-        <p class="etiqueta">GESTÃO DE FERRAMENTAS</p>
-
-        <h2 id="titulo-apresentacao">
-          Controle e acompanhamento do inventário.
-        </h2>
-
-        <p>
-          Consulte as ferramentas cadastradas, acompanhe suas situações,
-          localizações e responsáveis em um único ambiente.
-        </p>
-      </div>
-
-      <a class="botao" href="#lista-ferramentas">
-        Consultar inventário
-      </a>
-
-    </section>
-
-
-    <!-- ====================================================
-         INDICADORES DO INVENTÁRIO
-         ==================================================== -->
-
-    <section
-      class="resumo"
-      aria-labelledby="titulo-resumo"
-    >
-
-      <h2 id="titulo-resumo" class="titulo-secao">
-        Resumo do inventário
-      </h2>
-
-      <!-- Os cartões são preenchidos pelo app.js -->
-      <div class="cartoes" id="cartoes-resumo">
-
-        <article class="cartao">
-          <p class="cartao__titulo">Total de ferramentas</p>
-          <strong class="cartao__numero">--</strong>
-          <p class="cartao__descricao">Carregando inventário...</p>
-        </article>
-
-      </div>
-
-    </section>
-
-
-    <!-- ====================================================
-         PAINEL DE CONSULTA DO INVENTÁRIO
-         ==================================================== -->
-
-    <section
-      id="lista-ferramentas"
-      class="painel"
-      aria-labelledby="titulo-ferramentas"
-    >
-
-      <!-- CABEÇALHO DO PAINEL -->
-
-      <div class="painel__cabecalho">
-
-        <div>
-          <p class="etiqueta">INVENTÁRIO</p>
-
-          <h2 id="titulo-ferramentas">
-            Ferramentas cadastradas
-          </h2>
-        </div>
-
-        <button
-          type="button"
-          id="botao-exportar"
-          class="botao botao--exportar"
-          disabled
-        >
-          <span aria-hidden="true">↓</span>
-          Exportar Excel
-        </button>
-
-      </div>
-
-
-      <!-- ==================================================
-           FILTROS
-           ================================================== -->
-
-      <div class="filtros">
-
-        <!-- PESQUISA -->
-
-        <div class="campo-filtro campo-filtro--busca">
-
-          <label for="campo-busca">
-            Buscar ferramenta
-          </label>
-
-          <input
-            type="search"
-            id="campo-busca"
-            placeholder="Patrimônio, descrição, item ou responsável"
-            autocomplete="off"
-            aria-describedby="resultado-busca"
+        <div class="topo__marca">
+          <img
+            src="img/logo-tesla.png"
+            alt="Tesla Eletricidade e Mecânica Industrial"
+            class="topo__logo"
           />
 
+          <h1>Controle de Ferramentas</h1>
+          
         </div>
 
+        <div class="topo__sessao">
+          <p class="topo__modo">Controle de Inventário</p>
 
-        <!-- FILTRO DE SITUAÇÃO -->
+          <div class="usuario-barra">
+            <span class="usuario-barra__nome">
+              Olá, <strong id="nome-usuario-logado"></strong>
+            </span>
+            <span id="badge-perfil-usuario" class="badge-perfil"></span>
 
-        <div class="campo-filtro">
+            <button
+              type="button"
+              id="btn-abrir-admin"
+              class="botao-acao botao-acao--admin"
+              hidden
+            >
+              Gerenciar Usuários
+            </button>
 
-          <label for="filtro-situacao">
-            Situação
-          </label>
-
-          <select id="filtro-situacao">
-
-            <option value="">Todas as situações</option>
-
-            <option value="disponivel">
-              Disponível
-            </option>
-
-            <option value="campo">
-              Em campo
-            </option>
-
-            <option value="manutencao">
-              Em manutenção
-            </option>
-
-          </select>
-
-        </div>
-
-
-        <!-- FILTRO DE LOCAL -->
-
-        <div class="campo-filtro">
-
-          <label for="filtro-local">
-            Local
-          </label>
-
-          <select id="filtro-local">
-
-            <option value="">
-              Todos os locais
-            </option>
-
-          </select>
-
-        </div>
-
-
-        <!-- FILTRO DE RESPONSÁVEL -->
-
-        <div class="campo-filtro">
-
-          <label for="filtro-responsavel">
-            Responsável
-          </label>
-
-          <select id="filtro-responsavel">
-
-            <option value="">
-              Todos os responsáveis
-            </option>
-
-          </select>
-
+            <button
+              type="button"
+              id="btn-sair"
+              class="botao-acao botao-acao--sair"
+            >
+              Sair
+            </button>
+          </div>
         </div>
 
       </div>
+    </header>
 
 
-      <!-- RESULTADO DA PESQUISA -->
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main>
 
-      <p
-        id="resultado-busca"
-        class="resultado-busca"
-        aria-live="polite"
+      <!-- INDICADORES DO INVENTÁRIO -->
+      <section
+        class="resumo"
+        aria-labelledby="titulo-resumo"
       >
-        Carregando ferramentas...
-      </p>
+
+        <h2 id="titulo-resumo" class="titulo-secao">
+          Resumo do inventário
+        </h2>
+
+        <!-- Os cartões são preenchidos pelo app.js -->
+        <div class="cartoes" id="cartoes-resumo">
+
+          <article class="cartao">
+            <p class="cartao__titulo">Total de ferramentas</p>
+            <strong class="cartao__numero">--</strong>
+            <p class="cartao__descricao">Carregando inventário...</p>
+          </article>
+
+        </div>
+
+      </section>
 
 
-      <!-- ==================================================
-           TABELA DO INVENTÁRIO
-           ================================================== -->
+      <!-- PAINEL DE CONSULTA DO INVENTÁRIO -->
+      <section
+        id="lista-ferramentas"
+        class="painel"
+        aria-labelledby="titulo-ferramentas"
+      >
 
-      <div class="tabela-container">
+        <!-- CABEÇALHO DO PAINEL -->
+        <div class="painel__cabecalho">
 
-        <table>
+          <div>
+            <p class="etiqueta">INVENTÁRIO</p>
 
-          <caption>
-            Relação de ferramentas cadastradas no inventário.
-          </caption>
+            <h2 id="titulo-ferramentas">
+              Ferramentas cadastradas
+            </h2>
+          </div>
 
-          <thead>
+                  <div class="painel__acoes">
+          <button
+            type="button"
+            id="btn-nova-ferramenta"
+            class="botao botao--adicionar"
+            hidden
+          >
+            + Nova Ferramenta
+          </button>
 
-            <tr>
-              <th scope="col">Item</th>
-              <th scope="col">Patrimônio</th>
-              <th scope="col">Descrição</th>
-              <th scope="col">Situação</th>
-              <th scope="col">Local</th>
-              <th scope="col">Responsável</th>
-            </tr>
-
-          </thead>
-
-          <tbody id="corpo-ferramentas">
-
-            <tr>
-              <td colspan="6">
-                Carregando dados do inventário...
-              </td>
-            </tr>
-
-          </tbody>
-
-        </table>
-
-      </div>
-
-
-      <!-- ==================================================
-           PAGINAÇÃO
-           ================================================== -->
-
-      <div class="paginacao">
-
-        <!-- QUANTIDADE DE REGISTROS POR PÁGINA -->
-
-        <div class="paginacao__quantidade">
-
-          <label for="itens-por-pagina">
-            Itens por página:
-          </label>
-
-          <select id="itens-por-pagina">
-
-            <option value="10" selected>10</option>
-            <option value="25">25</option>
-            <option value="50">50</option>
-            <option value="100">100</option>
-
-          </select>
+          <button
+            type="button"
+            id="botao-exportar"
+            class="botao botao--exportar"
+            disabled
+            hidden
+          >
+            <span aria-hidden="true">↓</span>
+            Exportar Excel
+          </button>
+        </div>
 
         </div>
 
 
-        <!-- NAVEGAÇÃO ENTRE PÁGINAS -->
+        <!-- FILTROS -->
+        <div class="filtros">
 
-        <nav
-          class="paginacao__navegacao"
-          aria-label="Navegação do inventário"
+          <!-- PESQUISA -->
+          <div class="campo-filtro campo-filtro--busca">
+
+            <label for="campo-busca">
+              Buscar ferramenta
+            </label>
+
+            <input
+              type="search"
+              id="campo-busca"
+              placeholder="Patrimônio, descrição, item, responsável ou supervisor"
+              autocomplete="off"
+              aria-describedby="resultado-busca"
+            />
+
+          </div>
+
+          <!-- FILTRO DE SITUAÇÃO -->
+          <div class="campo-filtro">
+
+            <label for="filtro-situacao">
+              Situação
+            </label>
+
+            <select id="filtro-situacao">
+              <option value="">Todas as situações</option>
+              <option value="disponivel">Disponível</option>
+              <option value="campo">Em campo</option>
+              <option value="manutencao">Em manutenção</option>
+            </select>
+
+          </div>
+
+          <!-- FILTRO DE LOCAL -->
+          <div class="campo-filtro">
+
+            <label for="filtro-local">
+              Local
+            </label>
+
+            <select id="filtro-local">
+              <option value="">Todos os locais</option>
+            </select>
+
+          </div>
+
+          <!-- FILTRO DE RESPONSÁVEL -->
+          <div class="campo-filtro">
+
+            <label for="filtro-responsavel">
+              Responsável
+            </label>
+
+            <select id="filtro-responsavel">
+              <option value="">Todos os responsáveis</option>
+            </select>
+
+          </div>
+
+          <!-- FILTRO DE SUPERVISOR -->
+          <div class="campo-filtro">
+            <label for="filtro-supervisor">
+              Supervisor
+            </label>
+            <select id="filtro-supervisor">
+              <option value="">Todos os supervisores</option>
+            </select>
+          </div>
+
+        </div>
+
+
+        <!-- RESULTADO DA PESQUISA -->
+        <p
+          id="resultado-busca"
+          class="resultado-busca"
+          aria-live="polite"
         >
+          Carregando ferramentas...
+        </p>
 
-          <button
-            type="button"
-            id="pagina-primeira"
-            aria-label="Primeira página"
-            title="Primeira página"
-            disabled
+
+        <!-- TABELA DO INVENTÁRIO -->
+        <div class="tabela-container">
+
+          <table>
+
+            <caption>
+              Relação de ferramentas cadastradas no inventário.
+            </caption>
+
+             <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Patrimônio</th>
+                <th scope="col">Descrição</th>
+                <th scope="col">Situação</th>
+                <th scope="col">Local</th>
+                <th scope="col">Responsável</th>
+                <th scope="col">Supervisor</th>
+                <th scope="col">Ações</th>
+              </tr>
+            </thead>
+
+            <tbody id="corpo-ferramentas">
+              <tr>
+                <td colspan="8">
+                  Carregando dados do inventário...
+                </td>
+              </tr>
+            </tbody>
+
+          </table>
+
+        </div>
+
+
+        <!-- PAGINAÇÃO -->
+        <div class="paginacao">
+
+          <!-- QUANTIDADE DE REGISTROS POR PÁGINA -->
+          <div class="paginacao__quantidade">
+
+            <label for="itens-por-pagina">
+              Itens por página:
+            </label>
+
+            <select id="itens-por-pagina">
+              <option value="10" selected>10</option>
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+
+          </div>
+
+          <!-- NAVEGAÇÃO ENTRE PÁGINAS -->
+          <nav
+            class="paginacao__navegacao"
+            aria-label="Navegação do inventário"
           >
-            «
-          </button>
 
-          <button
-            type="button"
-            id="pagina-anterior"
-            aria-label="Página anterior"
-            title="Página anterior"
-            disabled
-          >
-            ‹
-          </button>
+            <button
+              type="button"
+              id="pagina-primeira"
+              aria-label="Primeira página"
+              title="Primeira página"
+              disabled
+            >
+              «
+            </button>
 
-          <span id="informacao-paginacao">
-            Página 1 de 1
-          </span>
+            <button
+              type="button"
+              id="pagina-anterior"
+              aria-label="Página anterior"
+              title="Página anterior"
+              disabled
+            >
+              ‹
+            </button>
 
-          <button
-            type="button"
-            id="pagina-proxima"
-            aria-label="Próxima página"
-            title="Próxima página"
-            disabled
-          >
-            ›
-          </button>
+            <span id="informacao-paginacao">
+              Página 1 de 1
+            </span>
 
-          <button
-            type="button"
-            id="pagina-ultima"
-            aria-label="Última página"
-            title="Última página"
-            disabled
-          >
-            »
-          </button>
+            <button
+              type="button"
+              id="pagina-proxima"
+              aria-label="Próxima página"
+              title="Próxima página"
+              disabled
+            >
+              ›
+            </button>
 
-        </nav>
+            <button
+              type="button"
+              id="pagina-ultima"
+              aria-label="Última página"
+              title="Última página"
+              disabled
+            >
+              »
+            </button>
 
+          </nav>
+
+        </div>
+
+      </section>
+
+    </main>
+
+  </div>
+
+
+  <!-- ======================================================
+       MODAL DE ADMINISTRAÇÃO DE USUÁRIOS (somente admin)
+       ====================================================== -->
+
+  <dialog id="modal-admin" class="modal-admin">
+    <div class="modal-cabecalho">
+      <h2>Gerenciar Usuários</h2>
+      <button type="button" id="btn-fechar-admin" class="btn-fechar">
+        Fechar
+      </button>
+    </div>
+
+    <form id="form-novo-usuario" class="admin-form">
+      <div class="campo-grupo">
+        <label for="novo-login">Novo login (mín. 3 caracteres)</label>
+        <input type="text" id="novo-login" minlength="3" required />
       </div>
 
-    </section>
+      <div class="campo-grupo">
+        <label for="nova-senha">Senha inicial (mín. 6 caracteres)</label>
+        <input type="password" id="nova-senha" minlength="6" required />
+      </div>
 
-  </main>
+      <div class="campo-grupo">
+        <label for="novo-perfil">Perfil</label>
+        <select id="novo-perfil">
+          <option value="editor">Editor (movimentações)</option>
+          <option value="admin">Administrador (acesso total)</option>
+        </select>
+      </div>
+
+      <p id="admin-feedback" class="mensagem-feedback" hidden></p>
+
+      <button type="submit" class="botao botao--login">
+        Criar Usuário
+      </button>
+    </form>
+
+    <div class="lista-usuarios-box">
+       <div class="lista-usuarios-topo">
+        <h3>Usuários cadastrados</h3>
+        <label for="busca-usuarios" class="sr-only">
+          Filtrar usuários por login
+        </label>
+        <input
+          type="search"
+          id="busca-usuarios"
+          class="busca-usuarios"
+          placeholder="Filtrar login..."
+        />
+      </div>
+
+      <ul id="lista-usuarios" class="lista-usuarios"></ul>
+
+      <div class="usuarios-paginacao">
+        <span id="usuarios-info-pagina">Página 1 de 1</span>
+        <div class="usuarios-paginacao__botoes">
+          <button type="button" id="usuarios-anterior" disabled>Anterior</button>
+          <button type="button" id="usuarios-proxima" disabled>Próxima</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+    <!-- ======================================================
+       MODAL DE FERRAMENTA (criar / editar)
+       ====================================================== -->
+
+  <dialog id="modal-ferramenta" class="modal-admin">
+    <div class="modal-cabecalho">
+      <h2 id="modal-ferramenta-titulo">Editar Ferramenta</h2>
+      <button type="button" id="btn-fechar-ferramenta" class="btn-fechar">
+        Fechar
+      </button>
+    </div>
+
+    <form id="form-ferramenta" class="admin-form">
+      <div class="campo-grupo">
+        <label for="ferramenta-item">Item</label>
+        <input type="text" id="ferramenta-item" required />
+      </div>
+
+      <div class="campo-grupo">
+        <label for="ferramenta-patrimonio">Patrimônio</label>
+        <input type="text" id="ferramenta-patrimonio" />
+      </div>
+
+      <div class="campo-grupo">
+        <label for="ferramenta-situacao">Situação</label>
+        <select id="ferramenta-situacao" required>
+          <option value="">Selecione a situação</option>
+          <option value="Disponível">Disponível</option>
+          <option value="Em campo">Em campo</option>
+          <option value="Em manutenção">Em manutenção</option>
+          <option value="Perda">Perda</option>
+        </select>
+      </div>
+
+       <div class="campo-grupo">
+        <label for="ferramenta-local">Local</label>
+        <div class="combobox">
+          <input
+            type="text"
+            id="ferramenta-local"
+            class="combobox__input"
+            placeholder="Selecione ou digite um local"
+            autocomplete="off"
+          />
+          <ul id="lista-locais-padrao" class="combobox__lista" hidden></ul>
+        </div>
+      </div>
+
+            <div class="campo-grupo">
+        <label for="ferramenta-responsavel">Responsável</label>
+        <div class="combobox">
+          <input
+            type="text"
+            id="ferramenta-responsavel"
+            class="combobox__input"
+            placeholder="Selecione ou digite um responsável"
+            autocomplete="off"
+          />
+          <ul id="lista-responsaveis-padrao" class="combobox__lista" hidden></ul>
+        </div>
+      </div>
+
+      <div class="campo-grupo">
+        <label for="ferramenta-supervisor">Supervisor</label>
+        <div class="combobox">
+          <input
+            type="text"
+            id="ferramenta-supervisor"
+            class="combobox__input"
+            placeholder="Selecione ou digite um supervisor"
+            autocomplete="off"
+          />
+          <ul id="lista-supervisores-padrao" class="combobox__lista" hidden></ul>
+        </div>
+      </div>
+
+      <!-- Campos visíveis apenas para o admin -->
+      <div id="grupo-admin-campos" hidden>
+        <div class="campo-grupo">
+          <label for="ferramenta-descricao">Descrição</label>
+          <input type="text" id="ferramenta-descricao" />
+        </div>
+
+        <div class="campo-grupo">
+          <label for="ferramenta-ordem-compra">Ordem de Compra</label>
+          <input type="text" id="ferramenta-ordem-compra" />
+        </div>
+      </div>
+      </div>
+
+      <p id="ferramenta-feedback" class="mensagem-feedback" hidden></p>
+
+      <button type="submit" id="btn-salvar-ferramenta" class="botao botao--login">
+        Salvar Alterações
+      </button>
+    </form>
+  </dialog>
 
 </body>
 </html>
