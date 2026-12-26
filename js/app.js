@@ -705,12 +705,12 @@ function exibirSistemaParaUsuario(usuario) {
   badgePerfilUsuario.textContent = usuario.perfil;
 
   btnAbrirAdmin.hidden = usuario.perfil !== "admin";
-  // Expõe a função para ser chamada somente após a validação de login pelo login.js
   atualizarPermissoesInterface(usuario);
   carregarFerramentas();
 }
 
 function exibirTelaLogin() {
+  window.usuarioAtual = null;
   conteudoSistema.hidden = true;
   telaLogin.hidden = false;
   loginErro.hidden = true;
@@ -839,9 +839,6 @@ formNovoUsuario.addEventListener("submit", async evento => {
     adminFeedback.hidden = false;
   }
 });
-
-// Inicializa verificando se já existe sessão ativa.
-verificarSessao();
 
 // ============================================================
 // 12. EDIÇÃO, CRIAÇÃO E EXCLUSÃO DE FERRAMENTAS
@@ -1307,3 +1304,6 @@ formFerramenta?.addEventListener("submit", async evento => {
 
 window.carregarFerramentas = carregarFerramentas;
 window.atualizarPermissoesInterface = atualizarPermissoesInterface;
+
+// Inicializa verificando se já existe sessão ativa.
+verificarSessao();
